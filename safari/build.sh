@@ -20,7 +20,7 @@ delete m.browser_specific_settings
 delete m.host_permissions
 delete m.optional_permissions
 delete m.content_scripts
-m.permissions = [...new Set(['storage', 'scripting', 'activeTab', 'contextMenus'])]
+m.permissions = [...new Set(['storage', 'scripting', 'activeTab', 'contextMenus', 'webNavigation'])]
 // The Firefox build omits Chromium-only audio capture and offscreen APIs.
 m.background.persistent = false
 m.web_accessible_resources = (m.web_accessible_resources || []).filter(r => !r.resources.includes('main.js'))
@@ -33,6 +33,9 @@ const html = fs.readFileSync(popupPath, 'utf8')
 const scripts = [...html.matchAll(/<script\b(?=[^>]*\btype="module")(?=[^>]*\bsrc="([^"]+)")[^>]*><\/script>/g)]
 if (scripts.length !== 1) throw new Error('Unexpected popup entry; review Safari adaptation')
 const [tag, src] = scripts[0]
+const entry = new URL(src, 'https://extension.invalid/' + m.action.default_popup)
+if (entry.origin !== 'https://extension.invalid') throw new Error('External popup entry')
+const importPath = './' + entry.pathname.replace(/^\//, '')
 fs.writeFileSync(popupPath, html.replace(tag, '<script type="module" src="./safari-popup.js"></script>'))
 fs.writeFileSync(path.join(dir, 'safari-popup.js'), `
 // Activate only the current tab on an explicit toolbar popup invocation.
@@ -46,7 +49,7 @@ try {
 } catch (error) {
   console.warn('Safari activation failed:', error);
 }
-await import(${JSON.stringify(src)});
+await import(${JSON.stringify(importPath)});
 `)
 JS
 packager=safari-web-extension-packager

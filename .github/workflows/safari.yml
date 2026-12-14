@@ -1,0 +1,59 @@
+name: Safari upstream sync and build
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 23 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: safari-upstream
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      revision: ${{ steps.sync.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags https://github.com/polywock/globalSpeed.git refs/heads/master
+          revision=$(git rev-parse FETCH_HEAD)
+          git push origin "$revision:refs/heads/upstream-master"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+  build:
+    needs: sync
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: automation
+      - uses: actions/checkout@v4
+        with:
+          repository: polywock/globalSpeed
+          ref: ${{ needs.sync.outputs.revision }}
+          persist-credentials: false
+          path: upstream
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build experimental Safari app
+        run: bash automation/safari/build.sh upstream "$RUNNER_TEMP/globalspeed-safari"
+      - name: Check generated application
+        run: |
+          set -euo pipefail
+          app=$(find "$RUNNER_TEMP/globalspeed-safari/products" -maxdepth 1 -name '*.app' -print -quit)
+          test -n "$app"
+          test -d "$app/Contents/PlugIns"
+          find "$app/Contents/PlugIns" -name '*.appex' -print
+          echo "Unsigned test build; runtime compatibility not verified."
+      # No public binaries until redistribution rights are established.

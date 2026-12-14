@@ -39,16 +39,17 @@ if not re.fullmatch(r'[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+', bundle_id):
 text = project.read_text()
 pattern = r'(PRODUCT_BUNDLE_IDENTIFIER\s*=\s*)([^;]+)(;)'
 identifiers = re.findall(pattern, text)
-extension_id = bundle_id + '.Extension'
-if not identifiers or not any(value.strip(' "') == extension_id for _, value, _ in identifiers):
-    raise SystemExit('Could not identify the generated extension bundle identifier: ' + repr(identifiers))
-def set_app_id(match):
-    if match.group(2).strip(' "') == extension_id:
-        return match.group(0)
-    return match.group(1) + bundle_id + match.group(3)
-text, count = re.subn(pattern, set_app_id, text)
-if count < 2:
-    raise SystemExit('Could not identify the generated app bundle identifier')
+generated_id = bundle_id.rsplit('.', 1)[0] + '.Global-Speed-Safari'
+values = {value.strip(' "') for _, value, _ in identifiers}
+if generated_id in values and generated_id + '.Extension' in values:
+    def set_bundle_id(match):
+        value = match.group(2)
+        if value.strip(' "').startswith(generated_id):
+            value = value.replace(generated_id, bundle_id, 1)
+        return match.group(1) + value + match.group(3)
+    text = re.sub(pattern, set_bundle_id, text)
+elif not {bundle_id, bundle_id + '.Extension'}.issubset(values):
+    raise SystemExit('Unexpected generated bundle identifiers: ' + repr(sorted(values)))
 project.write_text(text)
 PY
 scheme=$(xcodebuild -list -json -project "$project" | python3 -c 'import json,sys; s=json.load(sys.stdin)["project"]["schemes"]; a=[x for x in s if "extension" not in x.lower()]; assert len(a)==1, s; print(a[0])')

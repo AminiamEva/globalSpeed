@@ -56,4 +56,42 @@ jobs:
           test -d "$app/Contents/PlugIns"
           find "$app/Contents/PlugIns" -name '*.appex' -print
           echo "Unsigned test build; runtime compatibility not verified."
-      # No public binaries until redistribution rights are established.
+      - name: Package unsigned app
+        if: vars.SAFARI_REDISTRIBUTION_AUTHORIZED == 'true'
+        run: |
+          set -euo pipefail
+          app=$(find "$RUNNER_TEMP/globalspeed-safari/products" -maxdepth 1 -name '*.app' -print -quit)
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Global-Speed-Safari-unsigned.zip"
+          cd "$RUNNER_TEMP"
+          shasum -a 256 Global-Speed-Safari-unsigned.zip > Global-Speed-Safari-unsigned.zip.sha256
+      - uses: actions/upload-artifact@v4
+        if: vars.SAFARI_REDISTRIBUTION_AUTHORIZED == 'true'
+        with:
+          name: safari-unsigned
+          path: |
+            ${{ runner.temp }}/Global-Speed-Safari-unsigned.zip
+            ${{ runner.temp }}/Global-Speed-Safari-unsigned.zip.sha256
+  release:
+    if: vars.SAFARI_REDISTRIBUTION_AUTHORIZED == 'true'
+    needs: [sync, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: safari-unsigned
+      - name: Publish experimental release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ needs.sync.outputs.revision }}
+        run: |
+          set -euo pipefail
+          tag="safari-${REVISION:0:12}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            exit 0
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$REVISION" \
+            --title "Global Speed Safari — ${REVISION:0:12}" --prerelease \
+            --notes "Experimental unsigned macOS build of upstream commit $REVISION. Requires local signing/developer testing; not notarized or Safari runtime-tested." \
+            Global-Speed-Safari-unsigned.zip Global-Speed-Safari-unsigned.zip.sha256

@@ -18,11 +18,32 @@ packager=safari-web-extension-packager
 if ! xcrun --find "$packager" >/dev/null 2>&1; then
   packager=safari-web-extension-converter
 fi
+bundle_id=${SAFARI_BUNDLE_ID:-com.aminiam.globalspeed.safari}
 xcrun "$packager" "$extension" --project-location "$out" \
-  --app-name "Global Speed Safari" --bundle-identifier "${SAFARI_BUNDLE_ID:-com.aminiam.globalspeed.safari}" \
+  --app-name "Global Speed Safari" --bundle-identifier "$bundle_id" \
   --swift --macos-only --no-open --no-prompt --force --copy-resources
 project=$(find "$out" -name '*.xcodeproj' -type d -print -quit)
 test -n "$project"
+# Some packager versions replace the app ID's final component with the app
+# name while retaining the requested ID for the extension. Align the app ID
+# with the extension's prefix before Xcode validates the embedded binary.
+python3 - "$project/project.pbxproj" "$bundle_id" <<'PY'
+import pathlib
+import re
+import sys
+
+project = pathlib.Path(sys.argv[1])
+bundle_id = sys.argv[2]
+if not re.fullmatch(r'[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+', bundle_id):
+    raise SystemExit('Invalid Safari bundle identifier')
+text = project.read_text()
+generated_id = bundle_id.rsplit('.', 1)[0] + '.Global-Speed-Safari'
+pattern = r'(PRODUCT_BUNDLE_IDENTIFIER\s*=\s*)' + re.escape(generated_id) + r'(\s*;)'
+text, count = re.subn(pattern, lambda match: match.group(1) + bundle_id + match.group(2), text)
+if count == 0 and not re.search(r'PRODUCT_BUNDLE_IDENTIFIER\s*=\s*' + re.escape(bundle_id) + r'\s*;', text):
+    raise SystemExit('Could not identify the generated app bundle identifier')
+project.write_text(text)
+PY
 scheme=$(xcodebuild -list -json -project "$project" | python3 -c 'import json,sys; s=json.load(sys.stdin)["project"]["schemes"]; a=[x for x in s if "extension" not in x.lower()]; assert len(a)==1, s; print(a[0])')
 # A local development team may sign the app; CI deliberately builds unsigned.
 signing=(CODE_SIGNING_ALLOWED=NO)

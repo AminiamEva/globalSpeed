@@ -5,16 +5,17 @@ The default `master` branch contains the automation. The scheduled workflow
 runs daily at 23:17 UTC, and builds the exact mirrored revision on macOS.
 The mirror is fast-forward only; a rewritten upstream history fails visibly.
 
-## Activation
+## Safari packaging
 
-The experimental Firefox-based build removes static content scripts and
-persistent host permissions. The popup attempts to inject the main-world
-and isolated-world scripts into the current tab when invoked, using
-`activeTab`. Navigation destroys injected scripts; reopen the popup to
-activate a new document. Safari permission prompts may still appear.
-Cross-origin frames, pre-existing closed shadow roots, browser-specific
-shortcuts, storage APIs and media site behavior require Safari runtime testing.
-Chromium-only audio capture/effects are excluded.
+The build uses the upstream Firefox build to avoid Chromium-only audio
+capture/effects, removes Firefox-specific manifest metadata and configures
+a non-persistent background script for Safari. It retains upstream host
+permissions, static content scripts, injection timing, frame coverage,
+popup behavior and web-accessible resources. No custom activation policy
+is introduced. Safari's own website permission controls apply.
+
+Browser-specific APIs and media behavior still require Safari runtime
+testing; a successful Xcode build alone does not establish compatibility.
 
 ## Build locally
 

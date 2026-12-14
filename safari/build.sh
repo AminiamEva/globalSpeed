@@ -41,7 +41,7 @@ pattern = r'(PRODUCT_BUNDLE_IDENTIFIER\s*=\s*)([^;]+)(;)'
 identifiers = re.findall(pattern, text)
 extension_id = bundle_id + '.Extension'
 if not identifiers or not any(value.strip(' "') == extension_id for _, value, _ in identifiers):
-    raise SystemExit('Could not identify the generated extension bundle identifier')
+    raise SystemExit('Could not identify the generated extension bundle identifier: ' + repr(identifiers))
 def set_app_id(match):
     if match.group(2).strip(' "') == extension_id:
         return match.group(0)

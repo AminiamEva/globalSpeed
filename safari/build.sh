@@ -62,7 +62,11 @@ xcrun "$packager" "$extension" --project-location "$out" \
 project=$(find "$out" -name '*.xcodeproj' -type d -print -quit)
 test -n "$project"
 scheme=$(xcodebuild -list -json -project "$project" | python3 -c 'import json,sys; s=json.load(sys.stdin)["project"]["schemes"]; a=[x for x in s if "extension" not in x.lower()]; assert len(a)==1, s; print(a[0])')
-# An unsigned CI build verifies packaging. Local Xcode signing is required for installation.
+# A local development team may sign the app; CI deliberately builds unsigned.
+signing=(CODE_SIGNING_ALLOWED=NO)
+if [[ -n "${SAFARI_DEVELOPMENT_TEAM:-}" ]]; then
+  signing=(CODE_SIGN_STYLE=Automatic "DEVELOPMENT_TEAM=$SAFARI_DEVELOPMENT_TEAM" -allowProvisioningUpdates)
+fi
 xcodebuild -project "$project" -scheme "$scheme" -configuration Release \
   -destination 'generic/platform=macOS' CONFIGURATION_BUILD_DIR="$out/products" \
-  CODE_SIGNING_ALLOWED=NO build
+  "${signing[@]}" build

@@ -37,10 +37,17 @@ bundle_id = sys.argv[2]
 if not re.fullmatch(r'[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+', bundle_id):
     raise SystemExit('Invalid Safari bundle identifier')
 text = project.read_text()
-generated_id = bundle_id.rsplit('.', 1)[0] + '.Global-Speed-Safari'
-pattern = r'(PRODUCT_BUNDLE_IDENTIFIER\s*=\s*)' + re.escape(generated_id) + r'(\s*;)'
-text, count = re.subn(pattern, lambda match: match.group(1) + bundle_id + match.group(2), text)
-if count == 0 and not re.search(r'PRODUCT_BUNDLE_IDENTIFIER\s*=\s*' + re.escape(bundle_id) + r'\s*;', text):
+pattern = r'(PRODUCT_BUNDLE_IDENTIFIER\s*=\s*)([^;]+)(;)'
+identifiers = re.findall(pattern, text)
+extension_id = bundle_id + '.Extension'
+if not identifiers or not any(value.strip(' "') == extension_id for _, value, _ in identifiers):
+    raise SystemExit('Could not identify the generated extension bundle identifier')
+def set_app_id(match):
+    if match.group(2).strip(' "') == extension_id:
+        return match.group(0)
+    return match.group(1) + bundle_id + match.group(3)
+text, count = re.subn(pattern, set_app_id, text)
+if count < 2:
     raise SystemExit('Could not identify the generated app bundle identifier')
 project.write_text(text)
 PY

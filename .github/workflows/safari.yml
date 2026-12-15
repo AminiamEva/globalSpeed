@@ -1,6 +1,8 @@
 name: Safari personal draft build
 on:
   workflow_dispatch:
+  push:
+    branches: ['personal/safari-draft']
 permissions:
   contents: write
 jobs:
@@ -22,6 +24,52 @@ jobs:
           node-version: '24'
       - name: Build Safari app
         run: bash automation/safari/build.sh upstream "$RUNNER_TEMP/globalspeed-safari"
+      - name: Prepare app for local development re-signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/globalspeed-safari"
+          project=$(find "$out" -name '*.xcodeproj' -type d -print -quit)
+          scheme=$(xcodebuild -list -json -project "$project" | python3 -c 'import json,sys; print(next(s for s in json.load(sys.stdin)["project"]["schemes"] if "extension" not in s.lower()))')
+          xcodebuild -project "$project" -scheme "$scheme" -configuration Release -destination 'generic/platform=macOS' CONFIGURATION_BUILD_DIR="$out/products" CODE_SIGNING_ALLOWED=NO -showBuildSettings -json > "$RUNNER_TEMP/settings.json"
+          python3 - "$out" "$RUNNER_TEMP/settings.json" <<'PY'
+          import json, pathlib, plistlib, subprocess, sys
+          out = pathlib.Path(sys.argv[1])
+          settings = json.load(open(sys.argv[2]))
+          app = out / "products/Global Speed Safari.app"
+          extensions = list((app / "Contents/PlugIns").glob("*.appex"))
+          assert len(extensions) == 1, extensions
+          ext = extensions[0]
+          def info(bundle):
+              return plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
+          app_id = info(app)["CFBundleIdentifier"]
+          ext_id = info(ext)["CFBundleIdentifier"]
+          assert app_id == "com.aminiam.globalspeed.safari", app_id
+          assert ext_id == app_id + ".Extension", ext_id
+          assert info(ext)["NSExtension"]["NSExtensionPointIdentifier"] == "com.apple.Safari.web-extension"
+          for bundle in (ext, app):
+              p = info(bundle)
+              exe = bundle / "Contents/MacOS" / p["CFBundleExecutable"]
+              subprocess.run(["lipo", "-verify_arch", "arm64", str(exe)], check=True)
+              candidates = [x["buildSettings"] for x in settings if x["buildSettings"].get("FULL_PRODUCT_NAME") == bundle.name]
+              assert len(candidates) == 1, (bundle.name, candidates)
+              s = candidates[0]
+              ent = s.get("CODE_SIGN_ENTITLEMENTS", "")
+              cmd = ["codesign", "--force", "--sign", "-", "--timestamp=none"]
+              if ent:
+                  ent = pathlib.Path(ent)
+                  if not ent.is_absolute():
+                      ent = pathlib.Path(s["SRCROOT"]) / ent
+                  assert ent.is_file(), ent
+                  # Do not silently package unresolved build-setting placeholders.
+                  raw = ent.read_bytes()
+                  assert b"$(" not in raw and b"${" not in raw, ent
+                  plistlib.loads(raw)
+                  cmd += ["--entitlements", str(ent)]
+              subprocess.run(cmd + [str(bundle)], check=True)
+              subprocess.run(["codesign", "-d", "--entitlements", "-", str(bundle)], check=True)
+          subprocess.run(["codesign", "--verify", "--deep", "--strict", "--verbose=2", str(app)], check=True)
+          PY
       - name: Create personal release draft
         env:
           GH_TOKEN: ${{ github.token }}
@@ -30,11 +78,11 @@ jobs:
           revision=$(git -C upstream rev-parse HEAD)
           app="$RUNNER_TEMP/globalspeed-safari/products/Global Speed Safari.app"
           cd "$RUNNER_TEMP"
-          ditto -c -k --keepParent "$app" Global-Speed-Safari-unsigned.zip
-          unzip -tq Global-Speed-Safari-unsigned.zip
-          shasum -a 256 Global-Speed-Safari-unsigned.zip > Global-Speed-Safari-unsigned.zip.sha256
-          gh release create "personal-safari-${revision:0:12}-${GITHUB_RUN_ID}" \
+          ditto -c -k --keepParent "$app" Global-Speed-Safari-local-signing.zip
+          unzip -tq Global-Speed-Safari-local-signing.zip
+          shasum -a 256 Global-Speed-Safari-local-signing.zip > Global-Speed-Safari-local-signing.zip.sha256
+          gh release create "personal-safari-${revision:0:12}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
             --repo "$GITHUB_REPOSITORY" --target "$revision" --draft --prerelease \
             --title "Personal Safari build ${revision:0:12}" \
-            --notes "Draft for personal use. Unsigned macOS app built from upstream commit $revision. Safari runtime compatibility has not been verified." \
-            Global-Speed-Safari-unsigned.zip Global-Speed-Safari-unsigned.zip.sha256
+            --notes "Draft for personal use. Ad-hoc signed macOS app ready for local development re-signing, built from upstream commit $revision. Safari runtime compatibility has not been verified." \
+            Global-Speed-Safari-local-signing.zip Global-Speed-Safari-local-signing.zip.sha256

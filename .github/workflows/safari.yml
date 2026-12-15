@@ -50,15 +50,21 @@ jobs:
               p = info(bundle)
               exe = bundle / "Contents/MacOS" / p["CFBundleExecutable"]
               subprocess.run(["lipo", str(exe), "-verify_arch", "arm64"], check=True)
-              candidates = [x["buildSettings"] for x in settings if x["buildSettings"].get("FULL_PRODUCT_NAME") == bundle.name]
-              assert len(candidates) == 1, (bundle.name, candidates)
-              s = candidates[0]
-              ent = s.get("CODE_SIGN_ENTITLEMENTS", "")
+              candidates = [x["buildSettings"] for x in settings
+                            if x["buildSettings"].get("FULL_PRODUCT_NAME") == bundle.name
+                            and x["buildSettings"].get("PRODUCT_BUNDLE_IDENTIFIER") == p["CFBundleIdentifier"]]
+              signing_inputs = set()
+              for s in candidates:
+                  path = s.get("CODE_SIGN_ENTITLEMENTS", "")
+                  if path:
+                      path = str((pathlib.Path(s["SRCROOT"]) / path).resolve())
+                  signing_inputs.add(path)
+              assert len(signing_inputs) == 1, (bundle.name, sorted(signing_inputs))
+              ent = signing_inputs.pop()
+              print(f"{bundle.name}: entitlements={ent or '(none)'}", flush=True)
               cmd = ["codesign", "--force", "--sign", "-", "--timestamp=none"]
               if ent:
                   ent = pathlib.Path(ent)
-                  if not ent.is_absolute():
-                      ent = pathlib.Path(s["SRCROOT"]) / ent
                   assert ent.is_file(), ent
                   # Do not silently package unresolved build-setting placeholders.
                   raw = ent.read_bytes()

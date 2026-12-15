@@ -30,8 +30,7 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/globalspeed-safari"
           project=$(find "$out" -name '*.xcodeproj' -type d -print -quit)
-          scheme=$(xcodebuild -list -json -project "$project" | python3 -c 'import json,sys; print(next(s for s in json.load(sys.stdin)["project"]["schemes"] if "extension" not in s.lower()))')
-          xcodebuild -project "$project" -scheme "$scheme" -configuration Release -destination 'generic/platform=macOS' CONFIGURATION_BUILD_DIR="$out/products" CODE_SIGNING_ALLOWED=NO -showBuildSettings -json > "$RUNNER_TEMP/settings.json"
+          xcodebuild -project "$project" -alltargets -configuration Release -sdk macosx CONFIGURATION_BUILD_DIR="$out/products" CODE_SIGNING_ALLOWED=NO -showBuildSettings -json > "$RUNNER_TEMP/settings.json"
           python3 - "$out" "$RUNNER_TEMP/settings.json" <<'PY'
           import json, pathlib, plistlib, subprocess, sys
           out = pathlib.Path(sys.argv[1])
@@ -50,7 +49,7 @@ jobs:
           for bundle in (ext, app):
               p = info(bundle)
               exe = bundle / "Contents/MacOS" / p["CFBundleExecutable"]
-              subprocess.run(["lipo", "-verify_arch", "arm64", str(exe)], check=True)
+              subprocess.run(["lipo", str(exe), "-verify_arch", "arm64"], check=True)
               candidates = [x["buildSettings"] for x in settings if x["buildSettings"].get("FULL_PRODUCT_NAME") == bundle.name]
               assert len(candidates) == 1, (bundle.name, candidates)
               s = candidates[0]
